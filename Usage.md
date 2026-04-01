@@ -1,111 +1,144 @@
 <!-- Last Updated: 2026-04-01 | Version: 1.0.0 -->
-
-# Usage
+# 🚀 Usage Guide
 
 [[Home]] › Usage
 
-This page documents diagnostic modes, practical usage examples, and output format options for the RDP Diagnostic Tool.
+> **Operational manual** for the RDP Diagnostic Tool. This page covers diagnostic modes, command-line syntax, practical examples, and reporting.
+
+---
+
+## 📋 Table of Contents
+
+- [Diagnostic Modes](#-diagnostic-modes)
+- [Basic Syntax](#-basic-syntax)
+- [Practical Examples](#-practical-examples)
+- [Remote Diagnostics](#-remote-diagnostics)
+- [Interpreting Results](#-interpreting-results)
+- [Reporting & Exporting](#-reporting--exporting)
 
 ---
 
 ## 🎯 Diagnostic Modes
 
-| Mode | Duration | Checks Performed | Use Case |
-|------|----------|------------------|----------|
-| `Quick` | ~30 sec | Service state, port, firewall, NLA | Fast health check, monitoring integration |
-| `Full` | ~2-5 min | All Quick checks + auth, sessions, drivers, GPU | Standard operational diagnostics |
-| `Deep` | ~10-20 min | All Full checks + WPR traces, packet analysis, memory | Root cause analysis, escalation |
+| Mode | Duration | Scope | Best For |
+|------|----------|-------|----------|
+| `Quick` | ~30s | Core connectivity, basic auth, port 3389 | Instant health checks |
+| `Full` | ~3-5m | Licensing, certificates, GPO, GPU, profile | Standard troubleshooting |
+| `Deep` | ~15m+ | WPR traces, ETW events, memory, packet captures | Escalated root cause analysis |
 
 ---
 
-## 💻 Common Examples
+## ⌨️ Basic Syntax
 
-### Basic Health Check
-
-```powershell
-# Check local machine
-Invoke-RdpDiagnostic -Target localhost -Mode Quick
-
-# Check a remote server
-Invoke-RdpDiagnostic -Target "rdsh01.corp.local" -Mode Full -Verbose
-```
-
-### Bulk Diagnostics Across a Farm
+The primary entry point is the `Invoke-RdpDiagnostic.ps1` script (or the `Invoke-RdpDiagnostic` function if the module is imported).
 
 ```powershell
-$servers = @("rdsh01", "rdsh02", "rdsh03", "rdsh04")
-$results = $servers | ForEach-Object -Parallel {
-    Invoke-RdpDiagnostic -Target $_ -Mode Quick -OutputFormat JSON
-} -ThrottleLimit 4
+# Standard local check
+.\Invoke-RdpDiagnostic.ps1
 
-# Export combined results
-$results | ConvertTo-Json -Depth 5 | Out-File "C:\Reports\farm-health-$(Get-Date -f yyyyMMdd).json"
+# Target a specific server
+.\Invoke-RdpDiagnostic.ps1 -Target "RDSH01"
+
+# Specify mode and output format
+.\Invoke-RdpDiagnostic.ps1 -Mode Full -OutputFormat HTML
 ```
-
-### Generate HTML Report
-
-```powershell
-Invoke-RdpDiagnostic -Target "rdsh01" -Mode Full -OutputFormat HTML -ReportPath "C:\RDPReports\"
-# Opens: C:\RDPReports\rdsh01-diagnostic-20260401.html
-```
-
-### Remediation Mode
-
-```powershell
-# Automatically fix common issues (requires elevation + change approval)
-Invoke-RdpDiagnostic -Target "server01" -Mode Full -Remediate -Verbose
-```
-
-> [!WARNING]
-> The `-Remediate` flag will make configuration changes. Always test in a non-production environment first and obtain change management approval.
 
 ---
 
-## 📊 Output Formats
+## 💡 Practical Examples
 
-### Console Output
-
-```
-╔══════════════════════════════════════════════════════════╗
-║     RDP Diagnostic Tool v1.0.0 | Target: rdsh01         ║
-╚══════════════════════════════════════════════════════════╝
-[✅ PASS] TermService:           Running (PID: 1204)
-[✅ PASS] RDP Port 3389:         Listening
-[✅ PASS] Firewall RDP Rule:     Enabled
-[✅ PASS] NLA Enforced:          Yes
-[✅ PASS] TLS Version:           1.3
-[⚠️ WARN] Active Sessions:       47/50 (94% capacity)
-[✅ PASS] CredSSP:               Patched (CVE-2018-0886)
-[✅ PASS] termdd.sys:            Version 10.0.20348.1 (OK)
-[❌ FAIL] GPU RemoteFX:         VRAM exhausted (98% used)
-```
-
-### JSON Output (SIEM/ITSM Integration)
-
-```json
-{
-  "target": "rdsh01.corp.local",
-  "timestamp": "2026-04-01T13:44:00Z",
-  "overallStatus": "Warning",
-  "checks": [
-    { "name": "TermService", "status": "Pass", "detail": "Running PID 1204" },
-    { "name": "GPU_VRAM", "status": "Fail", "detail": "VRAM 98% utilized" }
-  ]
+### 1. Daily Health Check
+Run a quick scan of your RDS farm and output to a central share.
+```powershell
+$targets = "rdsh01", "rdsh02", "rdsh03"
+foreach ($server in $targets) {
+    Invoke-RdpDiagnostic -Target $server -Mode Quick -OutputFormat JSON -ReportPath "\\\\srv01\\reports\\"
 }
 ```
 
----
-
-## 🔄 Scheduled Monitoring
-
+### 2. Investigating Performance Lag
+Use `Deep` mode to capture performance data when users complain of slowness.
 ```powershell
-# Create a scheduled task for daily diagnostics
-$action = New-ScheduledTaskAction -Execute "pwsh.exe" `
-  -Argument "-NonInteractive -File 'C:\RDP-Diagnostic-Tool\RDP-Tool.ps1' -Target localhost -Mode Full -OutputFormat HTML -ReportPath C:\RDPReports\"
-$trigger = New-ScheduledTaskTrigger -Daily -At "06:00AM"
-Register-ScheduledTask -TaskName "RDP-Daily-Diagnostic" -Action $action -Trigger $trigger -RunLevel Highest
+Invoke-RdpDiagnostic -Target "rdsh-gpu-01" -Mode Deep -SkipModules "Licensing" -Verbose
+```
+
+### 3. Automated Remediation
+Attempt to fix common issues (e.g., restarting services, fixing firewall rules) automatically.
+```powershell
+# Always use -WhatIf first to see what would happen
+Invoke-RdpDiagnostic -Target "server01" -Remediate -WhatIf
+
+# Apply fixes
+Invoke-RdpDiagnostic -Target "server01" -Remediate
 ```
 
 ---
 
-**Next:** [[Architecture]] →
+## 🌐 Remote Diagnostics
+
+The tool leverages **WinRM (PowerShell Remoting)** for cross-server diagnostics.
+
+### Prerequisites
+- WinRM enabled on target (`Enable-PSRemoting`)
+- Firewall port 5985/5986 open
+- User has local administrative rights on target
+
+### Using Alternate Credentials
+```powershell
+$cred = Get-Credential
+Invoke-RdpDiagnostic -Target "remote-srv" -Credential $cred
+```
+
+### Troubleshooting Remote Connectivity
+If remote diagnostics fail, the tool will automatically suggest running the following on the target:
+```powershell
+# Run locally on the target to fix remoting
+Test-WSMan
+winrm quickconfig
+```
+
+---
+
+## 🔍 Interpreting Results
+
+The tool uses a color-coded status system:
+
+- 🟢 **PASS**: Component is healthy and following best practices.
+- 🟡 **WARN**: Component is functional but suboptimal (e.g., self-signed cert, high latency).
+- 🔴 **FAIL**: Critical issue detected (e.g., service stopped, port blocked).
+- 🔵 **INFO**: General information (e.g., OS version, uptime).
+
+### Exit Codes
+| Code | Meaning |
+|------|---------|
+| `0` | All checks passed |
+| `1` | One or more WARNINGS |
+| `2` | One or more FAILURES |
+| `3` | Script/Environment error |
+
+---
+
+## 📊 Reporting & Exporting
+
+### HTML Reports
+Provides a professional, interactive dashboard for stakeholders.
+```powershell
+Invoke-RdpDiagnostic -OutputFormat HTML -ReportPath "C:\Docs\Reports"
+```
+
+### JSON/CSV Data
+Ideal for integration with SIEM (Splunk, Sentinel) or monitoring (Zabbix, PRTG).
+```powershell
+$data = Invoke-RdpDiagnostic -OutputFormat JSON
+$data | ConvertFrom-Json | Select-Object -ExpandProperty Results
+```
+
+### Automatic Email Alerts
+If configured in your [Configuration Profile](Configuration#📁-configuration-profiles), the tool can email reports on failure.
+
+---
+
+**Navigation:** [[Home]] | [[Installation]] | [[Configuration]] | [[Architecture]] →
+
+---
+*RDP Diagnostic Tool — User Guide | [[Home]]*
