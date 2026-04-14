@@ -1,6 +1,3 @@
-<!-- Last Updated: 2026-04-01 | Version: 1.0.0 -->
-<!-- Schema.org: SoftwareApplication, TechArticle -->
-
 # RDP Diagnostic Tool
 
 ![Version](https://img.shields.io/badge/version-1.0.0-blue?style=flat-square)
@@ -18,14 +15,17 @@ The **RDP Diagnostic Tool** provides Senior Systems Administrators, Enterprise A
 ## 🚀 Quick Start
 
 ```powershell
+# Set execution policy for the current session
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope Process
+
 # Run a full diagnostic against a remote host
-Invoke-RdpDiagnostic -Target "server01.corp.local" -Verbose
+.\RDP-Tool.ps1 -DiagnoseOnly -Verbose
 
 # Quick health check (local)
-Invoke-RdpDiagnostic -Target localhost -Mode Quick
+.\RDP-Tool.ps1 -DiagnoseOnly
 
-# Enterprise scan with HTML report output
-Invoke-RdpDiagnostic -Target "rdsh-farm01" -Mode Full -OutputFormat HTML -ReportPath C:\Reports\
+# Enable RDP with automatic remediation
+.\RDP-Tool.ps1 -EnableRDP -Verbose
 ```
 
 > [!NOTE]
@@ -37,23 +37,25 @@ Invoke-RdpDiagnostic -Target "rdsh-farm01" -Mode Full -OutputFormat HTML -Report
 
 ```mermaid
 graph TD
-  subgraph Tool["RDP Diagnostic Tool"]
-    CLI["CLI / Invoke-RdpDiagnostic"]
-    CORE["Diagnostic Core Engine"]
-    MODULES["Modules: Network · Auth · Session · GPU · Perf"]
-    REPORT["Report Generator (HTML / JSON / CSV)"]
-  end
-  subgraph Target["Target Host"]
-    TERMSVC["TermService"]
-    TERMDD["termdd.sys"]
-    CREDSSP["CredSSP / NLA"]
-    FIREWALL["Windows Firewall"]
-    GPU["GPU / RemoteFX"]
-  end
-  CLI --> CORE
-  CORE --> MODULES
-  MODULES -->|WinRM / CIM| Target
-  MODULES --> REPORT
+    subgraph Tool["RDP Diagnostic Tool"]
+        CLI["CLI / RDP-Tool.ps1"]
+        CORE["Diagnostic Core Engine"]
+        MODULES["Modules: Network · Auth · Session · GPU · Perf"]
+        REPORT["Report Generator (HTML / JSON / CSV)"]
+    end
+    
+    subgraph Target["Target Host"]
+        TERMSVC["TermService"]
+        TERMDD["termdd.sys"]
+        CREDSSP["CredSSP / NLA"]
+        FIREWALL["Windows Firewall"]
+        GPU["GPU / RemoteFX"]
+    end
+    
+    CLI --> CORE
+    CORE --> MODULES
+    MODULES -->|WinRM / CIM| Target
+    MODULES --> REPORT
 ```
 
 ---
