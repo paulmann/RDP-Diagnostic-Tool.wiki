@@ -109,6 +109,116 @@ Invoke-WebRequest -Uri "https://github.com/paulmann/RDP-Diagnostic-Tool/releases
   -OutFile "$env:ProgramFiles\RDP-Diagnostic-Tool\RDP-Tool.ps1"
 ```
 
+
+## ⚠️ PowerShell 7 Installation (Required)
+
+> **RDP-Tool.ps1** uses Unicode emoji characters in function parameters.
+> **Windows PowerShell 5.1** (`powershell.exe`) reads scripts using Windows-1252 (ANSI) encoding by default,
+> which causes parse errors on lines containing emoji symbols.
+>
+> **PowerShell 7** (`pwsh.exe`) must be used to run this tool correctly.
+
+> [!NOTE]
+> PowerShell 7 installs **side-by-side** with Windows PowerShell 5.1 and does not replace it.
+> Both versions coexist independently. Install path: `$Env:ProgramFiles\PowerShell\7`
+
+---
+
+### Method 1: WinGet — Recommended (Windows 11 / Windows Server 2025)
+
+`winget` is built into Windows 11. Run from any terminal (cmd, PowerShell 5.1, or pwsh):
+
+```powershell
+# Search for the latest available version
+winget search --id Microsoft.PowerShell
+
+# Install the latest stable release
+winget install --id Microsoft.PowerShell --source winget
+
+# Verify installation
+pwsh --version
+```
+
+> **Latest stable release:** 7.6.0 (March 2026) — [PowerShell Releases](https://github.com/PowerShell/PowerShell/releases/latest)
+> **Previous LTS:** 7.4.x (support until November 2026)
+
+To upgrade an existing installation:
+
+```powershell
+winget upgrade --id Microsoft.PowerShell
+```
+
+> [!NOTE]
+> `winget` is not available on Windows Server 2022 or earlier.
+> On Windows Server 2025 it requires **Desktop Experience** mode.
+> If `winget` returns no results, repair it first (see Method 1a below).
+
+#### Method 1a: Repair outdated WinGet
+
+```powershell
+# Run in Windows PowerShell 5.1 as Administrator
+Install-Module -Name Microsoft.WinGet.Client -Force -AllowClobber
+Repair-WinGetPackageManager -Force -Latest
+```
+
+---
+
+### Method 2: MSI Installer (Windows 10 / Windows Server 2019+)
+
+Download and run the MSI package from the official GitHub release page:
+
+| Architecture | Download |
+|---|---|
+| x64 | [PowerShell-7.6.0-win-x64.msi](https://github.com/PowerShell/PowerShell/releases/download/v7.6.0/PowerShell-7.6.0-win-x64.msi) |
+| ARM64 | [PowerShell-7.6.0-win-arm64.msi](https://github.com/PowerShell/PowerShell/releases/download/v7.6.0/PowerShell-7.6.0-win-arm64.msi) |
+
+For always-current links: [https://github.com/PowerShell/PowerShell/releases/latest](https://github.com/PowerShell/PowerShell/releases/latest)
+
+Silent install for enterprise / GPO deployment:
+
+```powershell
+msiexec.exe /package PowerShell-7.6.0-win-x64.msi /quiet `
+    ADD_EXPLORER_CONTEXT_MENU_OPENPOWERSHELL=1 `
+    ADD_FILE_CONTEXT_MENU_RUNPOWERSHELL=1 `
+    ENABLE_PSREMOTING=1 `
+    REGISTER_MANIFEST=1 `
+    USE_MU=1 `
+    ENABLE_MU=1 `
+    ADD_PATH=1
+```
+
+---
+
+### Method 3: One-liner (automatic download and install)
+
+```powershell
+# Run in Windows PowerShell 5.1 as Administrator
+Invoke-Expression "& { $(Invoke-RestMethod https://aka.ms/install-powershell.ps1) } -UseMSI"
+```
+
+---
+
+### Running RDP-Tool with PowerShell 7
+
+After installing PowerShell 7, use `pwsh` instead of `powershell`:
+
+```powershell
+# Diagnostic only (read-only, no changes)
+pwsh -ExecutionPolicy Bypass -File RDP-Tool.ps1 -DiagnoseOnly
+
+# Enable RDP and fix issues
+pwsh -ExecutionPolicy Bypass -File RDP-Tool.ps1 -EnableRDP
+
+# Enable RDP with forced remediation
+pwsh -ExecutionPolicy Bypass -File RDP-Tool.ps1 -EnableRDP -Force
+```
+
+> [!TIP]
+> After installation, PowerShell 7 appears as **PowerShell 7** in the Windows Start Menu.
+> You can also set it as the default profile in Windows Terminal.
+
+---
+
 ---
 
 **Next:** [[Configuration]] →
