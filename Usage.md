@@ -1,4 +1,3 @@
-<!-- Last Updated: 2026-04-01 | Version: 1.0.0 -->
 # 🚀 Usage Guide
 
 [[Home]] › Usage
@@ -30,17 +29,20 @@
 
 ## ⌨️ Basic Syntax
 
-The primary entry point is the `Invoke-RdpDiagnostic.ps1` script (or the `Invoke-RdpDiagnostic` function if the module is imported).
+The primary entry point is the `RDP-Tool.ps1` script.
 
 ```powershell
+# Set execution policy for the current session
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope Process
+
 # Standard local check
-.\Invoke-RdpDiagnostic.ps1
+.\RDP-Tool.ps1
 
 # Target a specific server
-.\Invoke-RdpDiagnostic.ps1 -Target "RDSH01"
+.\RDP-Tool.ps1 -Target "RDSH01"
 
 # Specify mode and output format
-.\Invoke-RdpDiagnostic.ps1 -Mode Full -OutputFormat HTML
+.\RDP-Tool.ps1 -Mode Full -OutputFormat HTML
 ```
 
 ---
@@ -48,28 +50,34 @@ The primary entry point is the `Invoke-RdpDiagnostic.ps1` script (or the `Invoke
 ## 💡 Practical Examples
 
 ### 1. Daily Health Check
+
 Run a quick scan of your RDS farm and output to a central share.
+
 ```powershell
 $targets = "rdsh01", "rdsh02", "rdsh03"
 foreach ($server in $targets) {
-    Invoke-RdpDiagnostic -Target $server -Mode Quick -OutputFormat JSON -ReportPath "\\\\srv01\\reports\\"
+    .\RDP-Tool.ps1 -Target $server -Mode Quick -OutputFormat JSON -ReportPath "\\srv01\reports\"
 }
 ```
 
 ### 2. Investigating Performance Lag
+
 Use `Deep` mode to capture performance data when users complain of slowness.
+
 ```powershell
-Invoke-RdpDiagnostic -Target "rdsh-gpu-01" -Mode Deep -SkipModules "Licensing" -Verbose
+.\RDP-Tool.ps1 -Target "rdsh-gpu-01" -Mode Deep -SkipModules "Licensing" -Verbose
 ```
 
 ### 3. Automated Remediation
+
 Attempt to fix common issues (e.g., restarting services, fixing firewall rules) automatically.
+
 ```powershell
 # Always use -WhatIf first to see what would happen
-Invoke-RdpDiagnostic -Target "server01" -Remediate -WhatIf
+.\RDP-Tool.ps1 -Target "server01" -Remediate -WhatIf
 
 # Apply fixes
-Invoke-RdpDiagnostic -Target "server01" -Remediate
+.\RDP-Tool.ps1 -Target "server01" -Remediate
 ```
 
 ---
@@ -79,18 +87,22 @@ Invoke-RdpDiagnostic -Target "server01" -Remediate
 The tool leverages **WinRM (PowerShell Remoting)** for cross-server diagnostics.
 
 ### Prerequisites
+
 - WinRM enabled on target (`Enable-PSRemoting`)
 - Firewall port 5985/5986 open
 - User has local administrative rights on target
 
 ### Using Alternate Credentials
+
 ```powershell
 $cred = Get-Credential
-Invoke-RdpDiagnostic -Target "remote-srv" -Credential $cred
+.\RDP-Tool.ps1 -Target "remote-srv" -Credential $cred
 ```
 
 ### Troubleshooting Remote Connectivity
+
 If remote diagnostics fail, the tool will automatically suggest running the following on the target:
+
 ```powershell
 # Run locally on the target to fix remoting
 Test-WSMan
@@ -109,6 +121,7 @@ The tool uses a color-coded status system:
 - 🔵 **INFO**: General information (e.g., OS version, uptime).
 
 ### Exit Codes
+
 | Code | Meaning |
 |------|---------|
 | `0` | All checks passed |
@@ -121,19 +134,24 @@ The tool uses a color-coded status system:
 ## 📊 Reporting & Exporting
 
 ### HTML Reports
+
 Provides a professional, interactive dashboard for stakeholders.
+
 ```powershell
-Invoke-RdpDiagnostic -OutputFormat HTML -ReportPath "C:\Docs\Reports"
+.\RDP-Tool.ps1 -OutputFormat HTML -ReportPath "C:\Docs\Reports"
 ```
 
 ### JSON/CSV Data
+
 Ideal for integration with SIEM (Splunk, Sentinel) or monitoring (Zabbix, PRTG).
+
 ```powershell
-$data = Invoke-RdpDiagnostic -OutputFormat JSON
+$data = .\RDP-Tool.ps1 -OutputFormat JSON
 $data | ConvertFrom-Json | Select-Object -ExpandProperty Results
 ```
 
 ### Automatic Email Alerts
+
 If configured in your [Configuration Profile](Configuration#📁-configuration-profiles), the tool can email reports on failure.
 
 ---
@@ -141,4 +159,5 @@ If configured in your [Configuration Profile](Configuration#📁-configuration-p
 **Navigation:** [[Home]] | [[Installation]] | [[Configuration]] | [[Architecture]] →
 
 ---
+
 *RDP Diagnostic Tool — User Guide | [[Home]]*
