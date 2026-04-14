@@ -78,6 +78,10 @@ New-NetFirewallRule -DisplayName "WinRM HTTPS" -Direction Inbound -Protocol TCP 
 ## ✅ Verify Installation
 
 ```powershell
+# Temporarily relax the execution policy for this session to allow any script to run,
+# since the exact location of RDP-Tool.ps1 is not known in advance
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+
 # Verify the script loads without errors
 . "$env:ProgramFiles\RDP-Diagnostic-Tool\RDP-Tool.ps1"
 
