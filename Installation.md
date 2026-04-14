@@ -220,7 +220,13 @@ pwsh -ExecutionPolicy Bypass -File RDP-Tool.ps1 -EnableRDP -Force
 > [!TIP]
 > After installation, PowerShell 7 appears as **PowerShell 7** in the Windows Start Menu.
 > You can also set it as the default profile in Windows Terminal.
-
+> 
+> To set PowerShell 7 as default:
+>
+> **In Windows Terminal:**
+> 1. Open Windows Terminal settings (`Ctrl+,`)
+> 2. Under **Startup**, set **Default profile** to **PowerShell**
+> 3. Click **Save**
 ---
 
 ---
