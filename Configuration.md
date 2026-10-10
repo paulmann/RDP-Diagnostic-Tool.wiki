@@ -1,277 +1,129 @@
-<!-- Last Updated: 2026-04-01 | Version: 1.0.0 -->
-# ⚙️ Configuration
+<!-- Last Updated: 2026-10-09 | Version: 5.0.0 -->
+
+# Configuration
 
 [[Home]] › Configuration
 
-> **Enterprise configuration reference** for the RDP Diagnostic Tool — parameters, profiles, GPO deployment, and secure credential management.
+Every behavior of `RDP-Tool.ps1` is controlled through switches - there is no
+config file to drift. This page is the switch-by-switch reference; the same
+content is available in-tool via `-Help` and `Get-Help .\RDP-Tool.ps1 -Full`.
 
 ---
 
-## 📋 Table of Contents
+## 🧩 Parameter Matrix
 
-- [Parameters Reference](#-parameters-reference)
-- [Configuration Profiles](#-configuration-profiles)
-- [GPO Deployment](#-gpo-deployment)
-- [Credential Management](#-credential-management)
-- [Environment Variables](#-environment-variables)
-- [Module-Level Configuration](#-module-level-configuration)
+| Switch | Type | Elevation | Changes system | Notes |
+|---|---|---|---|---|
+| *(none)* | - | no | no | Full read-only diagnostic |
+| `-DiagnoseOnly` | switch | no | no | Explicit read-only; `-SetPort`/`-DisableNLA` only shift the audit baseline |
+| `-EnableRDP` | switch | **yes** | **yes** | Full enable + repair pipeline |
+| `-DisableRDP` | switch | **yes** | **yes** | Deny connections + firewall off; remote-session guard |
+| `-SetPort <n>` | int 1024-65535 | **yes** | **yes** | Alias `-ChangePort`; composes with `-EnableRDP` |
+| `-DisableNLA` | switch | **yes** | **yes** | Insecure; confirmation required unless `-Force` |
+| `-AddUser <list>` | string[] | **yes** | **yes** | Validates accounts; idempotent; SID-based group lookup (localized-safe) |
+| `-RestartServices` | switch | **yes** | **yes** | Self-disconnect guard (needs `-Force` inside RDP) |
+| `-ForcePrivateNetwork` | switch | **yes** | **yes** | Public → Private re-categorization |
+| `-TestRdpTarget <h[:p]>` | string | no | no | X.224/RDP negotiation probe; IPv4/IPv6/hostname |
+| `-ShowSessions` | switch | no | no | WTS API + qwinsta fallback |
+| `-TestExternal` | switch | no | no | DNS + egress checks |
+| `-SkipRebootCheck` | switch | no | no | |
+| `-SkipSlowChecks` | switch | no | no | Skips DISM + full port-filter enumeration |
+| `-ExportReport <path>` | string | no | file | Self-contained HTML |
+| `-ExportJson <path>` | string | no | file | Machine-readable report |
+| `-LogPath <path>` | string | no | file | Appended, complete even in `-Quiet` |
+| `-NoBrowser` | switch | no | no | Don't auto-open HTML |
+| `-Quiet` | switch | no | no | Summary + problems only |
+| `-NoColor` / `-NoEmoji` | switch | no | no | `NO_COLOR` env honored; ASCII fallback auto-detected |
+| `-CheckUpdate` | switch | no | no | Exit `5` when newer release exists |
+| `-Update` | switch | write access to script | script file | Validated + backed-up + atomic |
+| `-UpdateSource <src>` | string | no | no | `owner/repo` slug or HTTPS URL |
+| `-Elevate` | switch | - | no | Relaunch elevated with same args (UAC) |
+| `-Force` | switch | no | no | Maps to `$ConfirmPreference='None'` |
+| `-ShowVerbose` | switch | no | no | **Deprecated** - use `-Verbose` |
+| `-Version` | switch | no | no | |
+| `-Help` / `-?` / `-h` | switch | no | no | Comprehensive built-in reference |
+| `-WhatIf` / `-Confirm` | common | no | no | Honored by every mutating action |
+
+Invalid combinations (e.g. `-EnableRDP -DisableRDP`, actions + `-DiagnoseOnly`)
+are rejected with precise messages and exit code `4`.
 
 ---
 
-## 🔧 Parameters Reference
+## 🛡️ What `-EnableRDP` Actually Does
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `-Target` | `string` | `localhost` | Target hostname or IP address |
-| `-Mode` | `string` | `Full` | Diagnostic mode: `Quick`, `Full`, `Deep` |
-| `-OutputFormat` | `string` | `Console` | Output format: `Console`, `JSON`, `HTML`, `CSV` |
-| `-ReportPath` | `string` | `$PWD` | Directory path for generated report files |
-| `-Credential` | `PSCredential` | *(current user)* | Alternate credentials for remote targets |
-| `-Remediate` | `switch` | `$false` | Enable automatic remediation (use with caution) |
-| `-SkipModules` | `string[]` | `@()` | Modules to skip: `GPU`, `Licensing`, `Audio`, etc. |
-| `-Timeout` | `int` | `30` | Per-check timeout in seconds |
-| `-Verbose` | `switch` | `$false` | Enable verbose diagnostic output |
-| `-WhatIf` | `switch` | `$false` | Preview remediation actions without applying |
+Ordered, idempotent, `-WhatIf`-aware; every step is recorded in the report:
 
-### Diagnostic Modes Explained
-
-| Mode | Duration | Scope | Use Case |
-|------|----------|-------|----------|
-| `Quick` | ~30s | Connectivity + service status | First-pass triage |
-| `Full` | ~3 min | All modules, standard depth | Daily operations |
-| `Deep` | ~10 min | All modules + packet capture + ETW | Root cause analysis |
+1. **Registry baseline** - `fDenyTSConnections=0`, `fEnableWinStation=1`,
+   NLA per policy (`UserAuthentication=1` unless `-DisableNLA`), `SecurityLayer=2`,
+   `MinEncryptionLevel=3`, optional `PortNumber` from `-SetPort`.
+   *GPO-managed values are detected and skipped with policy-path guidance.*
+2. **Services** - TermService/SessionEnv/UmRdpService: un-disable (→ Manual,
+   the Windows default trigger-start state), start, verify dependencies. RpcSs is
+   reported, never reconfigured.
+3. **Firewall** - enable built-in `RemoteDesktop-*` rules (language-independent
+   matching), ensure tool-managed TCP+UDP allow rules for the effective port,
+   optionally disable conflicting BLOCK rules (reversible).
+4. **Permissions** - add the invoking non-admin user and any `-AddUser` accounts
+   to *Remote Desktop Users* (well-known SID `S-1-5-32-555`, localized-safe).
+5. **Listener rebind** - restart TermService only when something actually changed
+   and never inside your own remote session without `-Force`.
 
 ---
 
-## 📁 Configuration Profiles
+## 🤖 Automation Recipes
 
-Create a JSON profile to standardize settings across your environment:
+### CI gate (fail build on broken RDP config)
 
-```json
+```yaml
+- name: RDP audit
+  shell: pwsh
+  run: |
+    .\RDP-Tool.ps1 -DiagnoseOnly -Quiet -ExportJson rdp.json -NoBrowser
+    if ($LASTEXITCODE -in 1,2) { throw "RDP misconfigured (exit $LASTEXITCODE)" }
+```
+
+### Fleet deployment (Intune/SCCM)
+
+```powershell
+pwsh -NoProfile -File C:\Tools\RDP-Tool.ps1 -EnableRDP -SetPort 3390 -Force -Quiet `
+     -ExportJson C:\Temp\rdp-$env:COMPUTERNAME.json -LogPath C:\Temp\rdp-$env:COMPUTERNAME.log
+exit $LASTEXITCODE     # the management system records per-host results
+```
+
+### Nightly drift detection
+
+```powershell
+.\RDP-Tool.ps1 -DiagnoseOnly -Quiet -ExportJson \\nas\rdp\$(Get-Date -f yyyyMMdd)-$env:COMPUTERNAME.json
+# diff summary.exitCode / results[] between days
+```
+
+---
+
+## 📦 JSON Report Schema (stable)
+
+```jsonc
 {
-  "ProfileName": "Enterprise-Standard",
-  "DefaultMode": "Full",
-  "OutputFormat": "HTML",
-  "ReportPath": "\\\\fileserver\\rdp-reports\\",
-  "Timeout": 45,
-  "SkipModules": ["GPU"],
-  "AlertThresholds": {
-    "MaxSessionLatencyMs": 150,
-    "MaxCPUPercent": 85,
-    "MaxMemoryPercent": 90,
-    "MaxDiskQueueLength": 2
-  },
-  "Notifications": {
-    "EmailOnCritical": true,
-    "SMTPServer": "smtp.domain.corp",
-    "AlertRecipient": "rdp-alerts@domain.corp"
-  }
-}
-```
-
-Load the profile:
-
-```powershell
-# Load from local path
-Invoke-RdpDiagnostic -Target "rdsh01" -Profile "C:\RDPTool\enterprise-standard.json"
-
-# Load from UNC share
-Invoke-RdpDiagnostic -Target "rdsh01" -Profile "\\\\fileserver\\configs\\standard.json"
-
-# Override profile parameter at runtime
-Invoke-RdpDiagnostic -Target "rdsh01" -Profile "C:\RDPTool\standard.json" -Mode Deep
-```
-
-### Profile Locations (Search Order)
-
-1. Path specified via `-Profile` parameter
-2. `$env:RDP_DIAG_PROFILE` environment variable
-3. `%APPDATA%\RDP-Diagnostic-Tool\default.json`
-4. `%ProgramFiles%\RDP-Diagnostic-Tool\default.json`
-
----
-
-## 🏢 GPO Deployment
-
-### Step-by-Step GPO Setup
-
-**1. Create the GPO**
-
-```powershell
-# Create and link GPO to RDS OU
-New-GPO -Name "RDP-Diagnostic-Tool-Deploy" | 
-    New-GPLink -Target "OU=RDS-SessionHosts,DC=domain,DC=corp"
-```
-
-**2. Configure Startup Script Deployment**
-
-Under **Computer Configuration → Windows Settings → Scripts (Startup)**:
-
-```powershell
-# startup-deploy.ps1
-$dest = "$env:ProgramFiles\RDP-Diagnostic-Tool"
-if (-not (Test-Path $dest)) {
-    New-Item -ItemType Directory -Path $dest | Out-Null
-}
-
-$source = "\\\\domain.corp\\SYSVOL\\domain.corp\\scripts\\RDP-Tool"
-Copy-Item "$source\\*" $dest -Force -Recurse
-
-# Set config from GPO preference
-$configPath = "$dest\\default.json"
-if (-not (Test-Path $configPath)) {
-    Copy-Item "$source\\enterprise-standard.json" $configPath
-}
-
-Write-EventLog -LogName Application -Source "RDP-Diag-Deploy" \
-    -EventId 1000 -Message "RDP Diagnostic Tool deployed successfully"
-```
-
-**3. Set PowerShell Execution Policy via GPO**
-
-- Path: `Computer Configuration → Administrative Templates → Windows Components → Windows PowerShell`
-- Setting: `Turn on Script Execution` → `Allow only signed scripts` *(recommended)* or `RemoteSigned`
-
-**4. Configure Scheduled Diagnostic Task**
-
-```powershell
-# scheduledtask-deploy.ps1 — deploy via GPO preference
-$action = New-ScheduledTaskAction \
-    -Execute "powershell.exe" \
-    -Argument '-NonInteractive -File "C:\Program Files\RDP-Diagnostic-Tool\Invoke-RdpDiagnostic.ps1" -Mode Quick -OutputFormat JSON'
-
-$trigger = New-ScheduledTaskTrigger -Daily -At "06:00AM"
-$principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -RunLevel Highest
-
-Register-ScheduledTask -TaskName "RDP-Daily-Diagnostic" \
-    -Action $action -Trigger $trigger -Principal $principal -Force
-```
-
-### GPO Architecture
-
-```
-Domain Root
-└── OU: RDS-SessionHosts
-    ├── GPO: RDP-Diagnostic-Tool-Deploy
-    │   ├── Computer Config → Scripts (Startup)
-    │   │   └── startup-deploy.ps1
-    │   ├── Computer Config → PowerShell Execution Policy
-    │   └── Computer Config → Scheduled Tasks
-    │       └── RDP-Daily-Diagnostic
-    └── RDS Session Host Servers
-```
-
----
-
-## 🔐 Credential Management
-
-> [!WARNING]
-> Never store plaintext credentials in scripts or configuration files. Use Windows Credential Manager or an enterprise secrets vault.
-
-### Secure Credential Storage
-
-```powershell
-# Store credentials securely (interactive)
-$cred = Get-Credential -Message "Enter RDP Diagnostic credentials"
-$cred | Export-Clixml -Path "$env:APPDATA\rdp-diag-cred.xml"
-
-# Load stored credentials
-$cred = Import-Clixml -Path "$env:APPDATA\rdp-diag-cred.xml"
-Invoke-RdpDiagnostic -Target "server01" -Credential $cred
-```
-
-### Windows Credential Manager Integration
-
-```powershell
-# Store in Windows Credential Manager
-cmdkey /add:rdp-diag-target /user:domain\svcaccount /pass
-
-# Retrieve in PowerShell
-$credObj = Get-StoredCredential -Target "rdp-diag-target"  # Requires CredentialManager module
-Invoke-RdpDiagnostic -Target "rdsh01" -Credential $credObj
-```
-
-### Azure AD / Entra ID Environments
-
-> [!TIP]
-> In Azure AD / Entra ID environments, use Managed Identities for credential-free remote execution. Configure the tool's service account with the minimum required RBAC roles.
-
-```powershell
-# Authenticate with Managed Identity (Azure Arc-enabled servers)
-Connect-AzAccount -Identity
-$token = Get-AzAccessToken -ResourceUrl "https://management.azure.com"
-Invoke-RdpDiagnostic -Target "arc-server01" -AuthToken $token.Token
-```
-
-### Required Permissions Matrix
-
-| Permission | Local Admin | Domain Admin | Read-Only |
-|-----------|-------------|--------------|----------|
-| Quick Mode | ✅ | ✅ | ✅ |
-| Full Mode | ✅ | ✅ | ⚠️ Limited |
-| Deep Mode | ✅ | ✅ | ❌ |
-| Remediate | ✅ | ✅ | ❌ |
-| Remote Target | ✅* | ✅ | ❌ |
-
-*\*Requires WinRM access and firewall rules on target*
-
----
-
-## 🌐 Environment Variables
-
-| Variable | Description | Example |
-|----------|-------------|----------|
-| `RDP_DIAG_PROFILE` | Default profile path | `C:\RDPTool\prod.json` |
-| `RDP_DIAG_REPORT_PATH` | Default report output directory | `\\\\srv\\reports` |
-| `RDP_DIAG_LOG_LEVEL` | Logging verbosity: `Error`, `Warn`, `Info`, `Debug` | `Info` |
-| `RDP_DIAG_SMTP_SERVER` | SMTP server for alert emails | `smtp.corp.com` |
-| `RDP_DIAG_NO_TELEMETRY` | Disable telemetry collection | `1` |
-
-```powershell
-# Set environment variables via GPO or script
-[System.Environment]::SetEnvironmentVariable(
-    "RDP_DIAG_PROFILE",
-    "C:\RDPTool\enterprise-standard.json",
-    "Machine"
-)
-```
-
----
-
-## 🧩 Module-Level Configuration
-
-Configure individual diagnostic modules for fine-grained control:
-
-```json
-{
-  "Modules": {
-    "Network": {
-      "Enabled": true,
-      "LatencyThresholdMs": 100,
-      "PacketLossThresholdPct": 0.5
-    },
-    "GPU": {
-      "Enabled": true,
-      "CheckRemoteFX": true,
-      "CheckvGPU": true
-    },
-    "Licensing": {
-      "Enabled": true,
-      "LicenseServer": "lic01.domain.corp"
-    },
-    "Authentication": {
-      "Enabled": true,
-      "CheckNLA": true,
-      "CheckCredSSP": true,
-      "CheckKerberos": true
-    }
-  }
+  "tool": "...", "version": "5.0.0", "reportId": "A1B2C3D4",
+  "generatedUtc": "2026-10-09T12:00:00.000Z", "durationSec": 41.2,
+  "computer": "WS-01",
+  "systemInfo": { "Caption": "...", "EditionID": "...", "Build": "...", "RDPSupported": true, "...": "..." },
+  "parameters": ["DiagnoseOnly", "ExportJson"],
+  "summary": { "Total": 57, "Info": 49, "Warning": 6, "Error": 2, "Critical": 0, "TestsTotal": 3, "TestsPassed": 2,
+               "Remediations": 0, "RemediationsOk": 0, "RemediationsFailed": 0 },
+  "exitCode": 2,
+  "results": [ { "component": "...", "status": "...", "details": "...", "remedy": "...",
+                 "category": "Firewall", "severity": "ERROR", "severityLevel": 3, "time": "12:00:01.123" } ],
+  "remediations": [ { "Action": "...", "Success": true, "Skipped": false, "Notes": "...", "Time": "..." } ],
+  "tests": [ { "Name": "...", "Passed": true, "Message": "...", "Data": null, "Time": "..." } ]
 }
 ```
 
 ---
 
-**Navigation:** [[Home]] | [[Installation]] | [[Usage]] →
+## 🎨 Output Customization
 
----
-*RDP Diagnostic Tool — Enterprise Configuration Reference | [[Home]]*
+- `-NoEmoji` (or non-UTF8 console → automatic): `[OK]/[WARN]/[FAIL]` ASCII markers
+- `-NoColor` (or `NO_COLOR=1` env): plain text, pipe/redirect friendly
+- `-Quiet`: summary + problems only - logs and reports stay complete
+
+See also [[Usage]] and [[Security]].
